@@ -46,7 +46,7 @@ windows-cli = []
 # packetThrower apps move to the same Kit version in one pass.
 # The Linux wayland + x11 backends and macOS `runtime_shaders` come
 # enabled through gpui-kit's own gpui-pre-platform dependency.
-gpui-kit = "=0.10.0"
+gpui-kit = "=0.13.0"
 
 # Loads the system's libpcap (macOS / Linux) or Npcap's wpcap.dll
 # (Windows) at runtime for `capture::libpcap`, our own small binding —
