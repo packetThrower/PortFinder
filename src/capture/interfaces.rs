@@ -1,3 +1,4 @@
+use super::libpcap::Device;
 use crate::InterfaceInfo;
 use std::net::IpAddr;
 use std::sync::Mutex;
@@ -7,7 +8,7 @@ use std::time::{Duration, Instant};
 /// re-scan via libpcap. Short enough that plugging / unplugging a cable
 /// shows up on the next refresh-button click after a brief pause; long
 /// enough that a focus / blur / focus storm doesn't repeatedly hit
-/// `pcap::Device::list` (a few hundred ms on slow hosts).
+/// `libpcap::devices` (a few hundred ms on slow hosts).
 const CACHE_TTL: Duration = Duration::from_secs(5);
 
 static CACHE: Mutex<Option<(Instant, Vec<InterfaceInfo>)>> = Mutex::new(None);
@@ -36,15 +37,14 @@ fn list_interfaces_uncached() -> Result<Vec<InterfaceInfo>, String> {
         has_ip: false,
     }];
 
-    // On Windows without Npcap installed, calling pcap::Device::list would
-    // load wpcap.dll and crash the process. Skip enumeration in that case
-    // and return just the placeholder; the privilege-warning banner in the
-    // UI explains the situation and links to the Npcap installer.
+    // On Windows without Npcap there's nothing to enumerate: return just
+    // the placeholder; the privilege-warning banner in the UI explains the
+    // situation and links to the Npcap installer.
     if !super::pcap_available() {
         return Ok(interfaces);
     }
 
-    let devs = pcap::Device::list().map_err(|e| format!("failed to list interfaces: {e}"))?;
+    let devs = super::libpcap::devices().map_err(|e| format!("failed to list interfaces: {e}"))?;
 
     for dev in devs {
         if is_loopback(&dev) {
@@ -71,27 +71,27 @@ fn list_interfaces_uncached() -> Result<Vec<InterfaceInfo>, String> {
     Ok(interfaces)
 }
 
-pub(crate) fn is_loopback(dev: &pcap::Device) -> bool {
-    dev.flags.is_loopback() || dev.addresses.iter().any(|a| a.addr.is_loopback())
+pub(crate) fn is_loopback(dev: &Device) -> bool {
+    dev.loopback || dev.addresses.iter().any(|a| a.is_loopback())
 }
 
-fn is_bluetooth_adapter(dev: &pcap::Device) -> bool {
+fn is_bluetooth_adapter(dev: &Device) -> bool {
     let name = dev.name.to_lowercase();
     let desc = dev.desc.as_deref().unwrap_or("").to_lowercase();
     name.contains("bluetooth") || desc.contains("bluetooth")
 }
 
-fn has_routable_ip(addrs: &[pcap::Address]) -> bool {
-    addrs.iter().any(|a| match a.addr {
+fn has_routable_ip(addrs: &[IpAddr]) -> bool {
+    addrs.iter().any(|a| match a {
         IpAddr::V4(ip) => !ip.is_loopback() && !ip.is_link_local(),
-        IpAddr::V6(ip) => !ip.is_loopback() && !is_ipv6_link_local(&ip),
+        IpAddr::V6(ip) => !ip.is_loopback() && !is_ipv6_link_local(ip),
     })
 }
 
-fn format_addresses(addrs: &[pcap::Address]) -> String {
+fn format_addresses(addrs: &[IpAddr]) -> String {
     addrs
         .iter()
-        .filter_map(|a| match a.addr {
+        .filter_map(|a| match a {
             IpAddr::V4(ip) if !ip.is_loopback() => Some(ip.to_string()),
             IpAddr::V6(ip) if !ip.is_loopback() => Some(ip.to_string()),
             _ => None,

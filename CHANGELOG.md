@@ -18,6 +18,11 @@ Each major version line is a different implementation:
 
 - **Moved to GPUI Kit 0.10.0** (gpui-pre 0.3.12), in step with the other
   packetThrower apps.
+- **Our own libpcap binding.** PortFinder now loads the system's libpcap
+  (macOS / Linux) or Npcap (Windows) itself when it starts a capture,
+  replacing the `pcap` crate. Nothing changes in use; Windows builds no
+  longer need the Npcap SDK, and the old `windows-sys` that forced the
+  Rust 1.98 pin is gone.
 
 ## [4.2.0] - 2026-10-26
 

@@ -4,7 +4,8 @@
 PortFinder — Network switch port discovery tool using CDP / LLDP / MNDP.
 Pure-Rust app: GPUI via GPUI Kit (one `gpui-kit = "=x.y.z"` dependency:
 gpui-pre + gpui-component's Button / Switch / Select / Theme + icons;
-`extern crate gpui_kit as gpui;` in lib.rs), and the pcap crate.
+`extern crate gpui_kit as gpui;` in lib.rs), and `capture/libpcap.rs`, a small
+binding that loads the system libpcap / Npcap's wpcap.dll at runtime.
 Single binary on macOS / Linux, **two binaries on Windows** — see "Windows dual binary" below.
 4.x is the gpui rewrite; 3.x was Tauri (Rust backend + Svelte 5 frontend)
 on the `tauri-version` branch, 2.x was Wails+Go on `wails-version`, 1.x
@@ -80,8 +81,7 @@ src/privilege/ — platform-specific privilege detection + macOS BPF helper
                  `packaging/macos/build-pkg.sh`.
 Cargo.toml — root crate manifest with cargo-packager metadata (bundle ids,
              icons, deb dependencies, macOS plist path).
-build.rs — embeds resources/icons/icon.ico into PortFinder.exe and tells
-           the linker to delay-load wpcap.dll on Windows.
+build.rs — embeds resources/icons/icon.ico into PortFinder.exe.
 resources/Info.plist — macOS bundle Info.plist (CFBundleIdentifier
                        `io.github.packetThrower.PortFinder`).
 resources/icons/ — icon.icns / .ico / .png used by cargo-packager + the
@@ -165,11 +165,10 @@ Mechanics:
   daemon if present.
 - Linux .deb / .rpm / pacman packages run `setcap cap_net_raw,cap_net_admin=eip`
   on `/usr/bin/PortFinder` so non-root capture works.
-- Windows requires Npcap (downloaded by CI at build time for linking;
-  user installs at runtime). The `pcap` crate links against `wpcap.lib`,
-  and build.rs marks `wpcap.dll` as delay-loaded so PortFinder.exe
-  launches even when Npcap isn't installed yet — the in-app banner
-  walks the user through the install.
+- Windows requires Npcap at runtime (nothing at build time).
+  `capture/libpcap.rs` loads `System32\Npcap\wpcap.dll` on first use, so
+  PortFinder.exe launches without it — the in-app banner walks the user
+  through the install.
 - All builds are unsigned ad-hoc on macOS (`signing-identity = "-"` in
   Cargo.toml). Quarantined downloads need a right-click → Open or
   `xattr -cr`. Notarization is out of scope until an Apple Developer

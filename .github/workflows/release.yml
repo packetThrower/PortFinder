@@ -170,11 +170,9 @@ jobs:
           - runner: windows-latest
             arch: amd64
             target: x86_64-pc-windows-msvc
-            npcap_lib: x64
           - runner: windows-11-arm
             arch: arm64
             target: aarch64-pc-windows-msvc
-            npcap_lib: ARM64
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -198,24 +196,6 @@ jobs:
           # makes the retry pick up where the failed run left off.
           cache-on-failure: true
 
-      - name: Cache Npcap SDK
-        id: cache-npcap
-        uses: actions/cache@v6
-        with:
-          path: npcap-sdk
-          key: npcap-sdk-1.13
-
-      - name: Download Npcap SDK
-        if: steps.cache-npcap.outputs.cache-hit != 'true'
-        run: |
-          Invoke-WebRequest -Uri "https://npcap.com/dist/npcap-sdk-1.13.zip" -OutFile npcap-sdk.zip
-          Expand-Archive npcap-sdk.zip -DestinationPath npcap-sdk
-        shell: powershell
-
-      - name: Configure Npcap link path
-        run: |
-          echo "LIB=${{ github.workspace }}\npcap-sdk\Lib\${{ matrix.npcap_lib }};$env:LIB" >> $env:GITHUB_ENV
-        shell: powershell
 
       - name: Install cargo-packager
         uses: taiki-e/install-action@f7e5d7c961414b23f5b25b2da9294395d08513ad # v2.87.26

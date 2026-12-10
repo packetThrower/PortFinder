@@ -1,5 +1,6 @@
 mod cdp;
 mod interfaces;
+mod libpcap;
 mod lldp;
 mod mndp;
 
@@ -15,8 +16,7 @@ const CDP_FILTER: &str = "ether[12:2] <= 1500 && ether[14:2] == 0xAAAA && ether[
 const LLDP_FILTER: &str = "ether proto 0x88cc";
 const MNDP_FILTER: &str = "udp port 5678";
 const SNAP_LEN: i32 = 65535;
-// Bound on how long `pcap::next_packet` blocks before returning
-// `TimeoutExpired`. The capture loop checks the cancellation token
+// Bound on how long a libpcap read blocks before timing out. The capture loop checks the cancellation token
 // between blocking calls, so this is also the worst-case Stop-button
 // latency. 50 ms keeps cancellation feeling instant (well under the
 // ~100 ms threshold the eye picks up as "snappy") while idle CPU stays
@@ -83,10 +83,9 @@ impl Protocol {
 type BlockingCapture =
     Arc<dyn Fn(String, CancellationToken) -> Result<Vec<u8>, String> + Send + Sync>;
 
-/// Returns true when calling into libpcap / Npcap is safe on the current
-/// system. On Windows, calling `pcap::*` functions when Npcap isn't
-/// installed crashes the process at the moment `wpcap.dll` resolves —
-/// even with delay-loading. Other platforms always have libpcap available
+/// Returns true when libpcap / Npcap should be present. On Windows that
+/// means Npcap is installed; without it `libpcap` fails to load and the UI
+/// shows the install banner instead. Other platforms always have libpcap
 /// (Linux: package dep, macOS: in the base system).
 pub(crate) fn pcap_available() -> bool {
     #[cfg(target_os = "windows")]
@@ -110,7 +109,7 @@ pub async fn run(req: CaptureRequest, cancel: CancellationToken) -> Result<Captu
     let capture: BlockingCapture = Arc::new(move |name, c| capture_blocking(&name, protocol, c));
 
     let frame = if req.interface_name.is_empty() {
-        let names: Vec<String> = pcap::Device::list()
+        let names: Vec<String> = libpcap::devices()
             .map_err(|e| format!("failed to list interfaces: {e}"))?
             .into_iter()
             .filter(|d| !interfaces::is_loopback(d))
@@ -196,7 +195,7 @@ fn capture_blocking(
 ) -> Result<Vec<u8>, String> {
     let mut cap = open_capture(iface)?;
 
-    cap.filter(protocol.filter(), true)
+    cap.filter(protocol.filter())
         .map_err(|e| format!("filter on {iface}: {e}"))?;
 
     log::debug!("capture_blocking: opened {iface} for protocol {protocol:?}");
@@ -204,21 +203,20 @@ fn capture_blocking(
         if cancel.is_cancelled() {
             return Err("capture cancelled".into());
         }
-        match cap.next_packet() {
-            Ok(packet) => {
+        match cap.next_frame() {
+            Ok(Some(frame)) => {
                 log::debug!(
                     "capture_blocking: got {}-byte frame on {iface}",
-                    packet.data.len()
+                    frame.len()
                 );
-                return Ok(packet.data.to_vec());
+                return Ok(frame);
             }
-            Err(pcap::Error::TimeoutExpired) => {
-                // Most-common pcap return — the per-read timeout
-                // expired without a matching packet. `trace` (not
-                // `debug`) because at PCAP_TIMEOUT_MS=50 this
-                // fires 20 times per second per interface and
-                // would drown out everything else even at
-                // `debug` level.
+            Ok(None) => {
+                // Most-common return — the per-read timeout expired
+                // without a matching packet. `trace` (not `debug`)
+                // because at PCAP_TIMEOUT_MS=50 this fires 20 times per
+                // second per interface and would drown out everything
+                // else even at `debug` level.
                 log::trace!("capture_blocking: timeout on {iface}, retrying");
                 std::thread::sleep(Duration::from_millis(10));
                 continue;
@@ -236,22 +234,13 @@ fn capture_blocking(
 /// falls back to non-promiscuous if the interface refuses — Wi-Fi on
 /// macOS rejects BIOCPROMISC, but CDP/LLDP arrive on multicast addresses
 /// the NIC accepts in normal mode anyway.
-fn open_capture(iface: &str) -> Result<pcap::Capture<pcap::Active>, String> {
-    let build = || pcap::Capture::from_device(iface).map_err(|e| format!("device {iface}: {e}"));
-
-    let try_open = |promisc: bool| -> Result<pcap::Capture<pcap::Active>, pcap::Error> {
-        build()
-            .map_err(pcap::Error::PcapError)?
-            .promisc(promisc)
-            .snaplen(SNAP_LEN)
-            .timeout(PCAP_TIMEOUT_MS)
-            .open()
-    };
+fn open_capture(iface: &str) -> Result<libpcap::Capture, String> {
+    let try_open =
+        |promisc: bool| libpcap::Capture::open(iface, promisc, SNAP_LEN, PCAP_TIMEOUT_MS);
 
     match try_open(true) {
         Ok(cap) => Ok(cap),
-        Err(e) => {
-            let msg = e.to_string();
+        Err(msg) => {
             // macOS Wi-Fi (and some other adapters) reject promisc mode.
             if msg.contains("BIOCPROMISC")
                 || msg.contains("Operation not supported")
@@ -263,7 +252,7 @@ fn open_capture(iface: &str) -> Result<pcap::Capture<pcap::Active>, String> {
                 );
                 try_open(false).map_err(|e| format!("open {iface}: {e}"))
             } else {
-                Err(format!("open {iface}: {e}"))
+                Err(format!("open {iface}: {msg}"))
             }
         }
     }
