@@ -2815,7 +2815,10 @@ pub fn run() {
             ..Default::default()
         };
 
-        let _ = cx.open_window(opts, |window, cx| {
+        // `open_window` is async now: detach the task (dropping it would
+        // cancel the open) and log a failure instead of acting on it —
+        // the winget validator's headless sandbox can't create a window.
+        cx.open_window(opts, |window, cx| {
             let app_view = cx.new(|cx| AppView::new(window, cx));
             // Root::new takes `impl Into<AnyView>`; the explicit
             // `.into()` confuses the inference (E0283) because the
@@ -2823,7 +2826,8 @@ pub fn run() {
             // Pass the entity directly — `Entity<AppView>: Into<AnyView>`
             // resolves trivially when AppView: Render.
             cx.new(|cx| Root::new(app_view, window, cx))
-        });
+        })
+        .detach_and_log_err(cx);
 
         cx.activate(true);
     });
