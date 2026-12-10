@@ -5273,7 +5273,7 @@ dependencies = [
 
 [[package]]
 name = "portfinder"
-version = "4.3.0-beta.2"
+version = "4.3.0-beta.3"
 dependencies = [
  "clap",
  "dirs 7.0.0",
