@@ -52,10 +52,8 @@ jobs:
           # native ARM runner, no Prism cross-compile dance.
           - runner: windows-latest
             arch: amd64
-            npcap_lib: x64
           - runner: windows-11-arm
             arch: arm64
-            npcap_lib: ARM64
           # Linux — amd64 + arm64.
           - runner: ubuntu-latest
             arch: amd64
@@ -107,29 +105,6 @@ jobs:
         if: startsWith(matrix.runner, 'macos-')
         run: brew install pkg-config
 
-      # Windows: Npcap SDK is what the `pcap` crate links against
-      # (wpcap.lib). Cached across runs so we don't redownload it
-      # every CI invocation.
-      - name: Cache Npcap SDK
-        if: startsWith(matrix.runner, 'windows')
-        id: cache-npcap
-        uses: actions/cache@v6
-        with:
-          path: npcap-sdk
-          key: npcap-sdk-1.13
-
-      - name: Download Npcap SDK
-        if: startsWith(matrix.runner, 'windows') && steps.cache-npcap.outputs.cache-hit != 'true'
-        run: |
-          Invoke-WebRequest -Uri "https://npcap.com/dist/npcap-sdk-1.13.zip" -OutFile npcap-sdk.zip
-          Expand-Archive npcap-sdk.zip -DestinationPath npcap-sdk
-        shell: powershell
-
-      - name: Configure Npcap link path
-        if: startsWith(matrix.runner, 'windows')
-        run: |
-          echo "LIB=${{ github.workspace }}\npcap-sdk\Lib\${{ matrix.npcap_lib }};$env:LIB" >> $env:GITHUB_ENV
-        shell: powershell
 
       # Formatting is platform-independent; one runner is enough.
       - name: cargo fmt --check
