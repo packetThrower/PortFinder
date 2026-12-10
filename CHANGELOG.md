@@ -14,7 +14,7 @@ Each major version line is a different implementation:
 
 ## [Unreleased]
 
-## [4.3.0-beta.3] - 2026-12-10
+## [4.3.0-beta.4] - 2026-12-10
 
 PortFinder catches up with the other packetThrower apps: GPUI Kit 0.13,
 the current stable Rust, and its own libpcap binding in place of the
